@@ -1,14 +1,27 @@
 import type { TranslateOptions, TranslateResult } from '../types'
+import {
+  ABORTED,
+  buildCreateLifecycle,
+  destroyModel,
+  isAbortError,
+  toErrorMessage,
+} from '../core/shared'
 
 // Chrome's Translator API is not yet in standard type definitions.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ChromeTranslator = any
 
-function errorResult(message: string): TranslateResult {
+function errorResult(message: string, code = 'TRANSLATE_FAILED'): TranslateResult {
   return {
     ok: false,
-    error: { code: 'TRANSLATE_FAILED', message },
+    error: { code, message },
   }
+}
+
+function failureFrom(err: unknown, signal?: AbortSignal): TranslateResult {
+  return isAbortError(err, signal)
+    ? errorResult('The operation was aborted.', ABORTED)
+    : errorResult(toErrorMessage(err))
 }
 
 /**
@@ -23,6 +36,11 @@ export async function translate(
 ): Promise<TranslateResult> {
   if (!text.trim()) {
     return errorResult('Text must not be empty.')
+  }
+
+  const { signal } = options
+  if (signal?.aborted) {
+    return failureFrom(undefined, signal)
   }
 
   if (!('Translator' in window)) {
@@ -55,17 +73,15 @@ export async function translate(
     translator = await TranslatorAPI.create({
       sourceLanguage: options.sourceLanguage,
       targetLanguage: options.targetLanguage,
+      ...buildCreateLifecycle(options),
     })
 
-    const result: string = await translator.translate(text)
+    const result: string = await translator.translate(text, signal ? { signal } : undefined)
     return { ok: true, data: result }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResult(message)
+    return failureFrom(err, signal)
   } finally {
     // Free model resources after use
-    if (translator && typeof translator.destroy === 'function') {
-      translator.destroy()
-    }
+    destroyModel(translator)
   }
 }

@@ -3,30 +3,43 @@ import type {
   SummarizeCallOptions,
   SummarizeResult,
   SummarizeStreamingResult,
+  SummaryType,
 } from '../types'
+import {
+  ABORTED,
+  buildCreateLifecycle,
+  destroyModel,
+  isAbortError,
+  toErrorMessage,
+} from '../core/shared'
 
 // Chrome's Summarizer API is not yet in standard type definitions.
 // We cast to `any` only at the API boundary to keep the rest of the code typed.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ChromeSummarizer = any
 
-function errorResult(message: string): SummarizeResult {
-  return {
-    ok: false,
-    error: { code: 'SUMMARIZE_FAILED', message },
-  }
+type Failure = { ok: false; error: { code: string; message: string } }
+
+function errorResult(message: string, code = 'SUMMARIZE_FAILED'): Failure {
+  return { ok: false, error: { code, message } }
 }
 
-function streamingErrorResult(message: string): SummarizeStreamingResult {
-  return {
-    ok: false,
-    error: { code: 'SUMMARIZE_FAILED', message },
-  }
+function failureFrom(err: unknown, signal?: AbortSignal): Failure {
+  return isAbortError(err, signal)
+    ? errorResult('The operation was aborted.', ABORTED)
+    : errorResult(toErrorMessage(err))
+}
+
+// Chrome's enum value is 'tldr'. Earlier versions of naively documented 'tl;dr',
+// which Chrome rejects, so we keep accepting it and convert it here.
+function normalizeType(type: SummaryType | undefined) {
+  if (type === undefined) return 'key-points'
+  return type === 'tl;dr' ? 'tldr' : type
 }
 
 function buildCreateOptions(options?: SummarizeOptions) {
   return {
-    type: options?.type ?? 'key-points',
+    type: normalizeType(options?.type),
     length: options?.length ?? 'medium',
     format: options?.format ?? 'plain-text',
     ...(options?.sharedContext !== undefined && { sharedContext: options.sharedContext }),
@@ -37,12 +50,25 @@ function buildCreateOptions(options?: SummarizeOptions) {
       expectedContextLanguages: options.expectedContextLanguages,
     }),
     ...(options?.outputLanguage !== undefined && { outputLanguage: options.outputLanguage }),
+    ...buildCreateLifecycle(options),
   }
+}
+
+function buildCallArgs(options?: SummarizeOptions, callOptions?: SummarizeCallOptions) {
+  const args = {
+    ...(callOptions?.context !== undefined && { context: callOptions.context }),
+    ...(options?.signal !== undefined && { signal: options.signal }),
+  }
+  return Object.keys(args).length > 0 ? args : undefined
 }
 
 async function getSummarizerInstance(
   options?: SummarizeOptions,
-): Promise<{ summarizer: ChromeSummarizer } | { error: SummarizeResult }> {
+): Promise<{ summarizer: ChromeSummarizer } | { error: Failure }> {
+  if (options?.signal?.aborted) {
+    return { error: failureFrom(undefined, options.signal) }
+  }
+
   if (!('Summarizer' in window)) {
     return { error: errorResult('Summarizer API is not supported in this environment.') }
   }
@@ -65,8 +91,7 @@ async function getSummarizerInstance(
     const summarizer = await SummarizerAPI.create(buildCreateOptions(options))
     return { summarizer }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return { error: errorResult(message) }
+    return { error: failureFrom(err, options?.signal) }
   }
 }
 
@@ -84,16 +109,12 @@ export async function summarize(
 
   const { summarizer } = result
   try {
-    const callArgs = callOptions?.context !== undefined ? { context: callOptions.context } : undefined
-    const data: string = await summarizer.summarize(text, callArgs)
+    const data: string = await summarizer.summarize(text, buildCallArgs(options, callOptions))
     return { ok: true, data }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResult(message)
+    return failureFrom(err, options?.signal)
   } finally {
-    if (typeof summarizer.destroy === 'function') {
-      summarizer.destroy()
-    }
+    destroyModel(summarizer)
   }
 }
 
@@ -103,31 +124,29 @@ export async function summarizeStreaming(
   callOptions?: SummarizeCallOptions,
 ): Promise<SummarizeStreamingResult> {
   if (!text.trim()) {
-    return streamingErrorResult('Text must not be empty.')
+    return errorResult('Text must not be empty.')
   }
 
   const result = await getSummarizerInstance(options)
-  // Non-null assertion relies on errorResult() always populating `error` — if that
-  // helper's shape ever changes, this needs to be revisited.
-  if ('error' in result) return streamingErrorResult(result.error.error!.message)
+  if ('error' in result) return result.error
 
   const { summarizer } = result
   try {
-    const callArgs = callOptions?.context !== undefined ? { context: callOptions.context } : undefined
-    const stream: ReadableStream<string> = summarizer.summarizeStreaming(text, callArgs)
-    // Wrap the stream so we can destroy the summarizer when it finishes
+    const stream: ReadableStream<string> = summarizer.summarizeStreaming(
+      text,
+      buildCallArgs(options, callOptions),
+    )
+    // Wrap the stream so we can destroy the summarizer when it finishes. If the source
+    // errors (e.g. the signal aborts), pipeTo() forwards the error to `readable`, so the
+    // consumer still sees it; we only swallow the rejection here to avoid an unhandled one.
     const { readable, writable } = new TransformStream<string, string>()
-    stream.pipeTo(writable).finally(() => {
-      if (typeof summarizer.destroy === 'function') {
-        summarizer.destroy()
-      }
-    })
+    stream
+      .pipeTo(writable)
+      .catch(() => {})
+      .finally(() => destroyModel(summarizer))
     return { ok: true, stream: readable }
   } catch (err) {
-    if (typeof summarizer.destroy === 'function') {
-      summarizer.destroy()
-    }
-    const message = err instanceof Error ? err.message : String(err)
-    return streamingErrorResult(message)
+    destroyModel(summarizer)
+    return failureFrom(err, options?.signal)
   }
 }

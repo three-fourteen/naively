@@ -1,14 +1,27 @@
-import type { DetectedLanguage, DetectLanguageResult } from '../types'
+import type { DetectedLanguage, DetectLanguageOptions, DetectLanguageResult } from '../types'
+import {
+  ABORTED,
+  buildCreateLifecycle,
+  destroyModel,
+  isAbortError,
+  toErrorMessage,
+} from '../core/shared'
 
 // Chrome's LanguageDetector API is not yet in standard type definitions.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ChromeLanguageDetector = any
 
-function errorResult(message: string): DetectLanguageResult {
+function errorResult(message: string, code = 'DETECT_FAILED'): DetectLanguageResult {
   return {
     ok: false,
-    error: { code: 'DETECT_FAILED', message },
+    error: { code, message },
   }
+}
+
+function failureFrom(err: unknown, signal?: AbortSignal): DetectLanguageResult {
+  return isAbortError(err, signal)
+    ? errorResult('The operation was aborted.', ABORTED)
+    : errorResult(toErrorMessage(err))
 }
 
 /**
@@ -19,9 +32,17 @@ function errorResult(message: string): DetectLanguageResult {
  *
  * Handles all edge cases internally — always returns a typed DetectLanguageResult.
  */
-export async function detectLanguage(text: string): Promise<DetectLanguageResult> {
+export async function detectLanguage(
+  text: string,
+  options?: DetectLanguageOptions,
+): Promise<DetectLanguageResult> {
   if (!text.trim()) {
     return errorResult('Text must not be empty.')
+  }
+
+  const signal = options?.signal
+  if (signal?.aborted) {
+    return failureFrom(undefined, signal)
   }
 
   if (!('LanguageDetector' in window)) {
@@ -45,17 +66,20 @@ export async function detectLanguage(text: string): Promise<DetectLanguageResult
   let detector: ChromeLanguageDetector | undefined
 
   try {
-    detector = await LanguageDetectorAPI.create()
+    const createOptions = buildCreateLifecycle(options)
+    detector = await LanguageDetectorAPI.create(
+      Object.keys(createOptions).length > 0 ? createOptions : undefined,
+    )
 
-    const results: DetectedLanguage[] = await detector.detect(text)
+    const results: DetectedLanguage[] = await detector.detect(
+      text,
+      signal ? { signal } : undefined,
+    )
     return { ok: true, data: results }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    return errorResult(message)
+    return failureFrom(err, signal)
   } finally {
     // Free model resources after use
-    if (detector && typeof detector.destroy === 'function') {
-      detector.destroy()
-    }
+    destroyModel(detector)
   }
 }

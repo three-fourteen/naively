@@ -47,9 +47,9 @@ isLanguageDetectorSupported() // true | false
 // Full support details
 const support = await getAiSupport()
 // {
-//   summarizer:       { supported: true, availability: 'readily' | 'downloadable' | 'unavailable' | 'unsupported' }
+//   summarizer:       { supported: true, availability: 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported' }
 //   translator:       { supported: true }
-//   languageDetector: { supported: true, availability: 'readily' | 'downloadable' | 'unavailable' | 'unsupported' }
+//   languageDetector: { supported: true, availability: 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported' }
 // }
 ```
 
@@ -83,7 +83,7 @@ With options:
 
 ```ts
 const result = await summarize(articleText, {
-  type: 'key-points',   // 'tl;dr' | 'key-points' | 'teaser' | 'headline'
+  type: 'key-points',   // 'tldr' | 'key-points' | 'teaser' | 'headline'
   length: 'medium',     // 'short' | 'medium' | 'long'
   format: 'plain-text', // 'plain-text' | 'markdown'
 })
@@ -120,21 +120,64 @@ if (result.ok) {
 }
 ```
 
+### Cancel a call and show download progress
+
+Every function accepts an `AbortSignal` and an `onDownloadProgress` callback:
+
+- `signal` cancels model creation (including a pending download) and the call itself. An aborted call resolves to `{ ok: false, error: { code: 'ABORTED', ... } }`. It never throws.
+- `onDownloadProgress` runs while the model downloads, with progress as a fraction from 0 to 1. It isn't called when the model is already on the device.
+
+```ts
+const controller = new AbortController()
+
+const result = await summarize(articleText, {
+  signal: controller.signal,
+  onDownloadProgress: (progress) => console.log(`${Math.round(progress * 100)}%`),
+})
+
+if (!result.ok && result.error?.code === 'ABORTED') {
+  // cancelled: usually safe to ignore
+}
+```
+
+In React, abort from the effect cleanup so that unmounting the component, or a change in its input, cancels the work in flight:
+
+```tsx
+useEffect(() => {
+  const controller = new AbortController()
+
+  summarize(text, { signal: controller.signal, onDownloadProgress: setProgress }).then((result) => {
+    if (result.ok) setSummary(result.data!)
+    else if (result.error?.code !== 'ABORTED') setError(result.error!.message)
+  })
+
+  return () => controller.abort()
+}, [text])
+```
+
+`translate()` takes the same two options alongside the language pair, and `detectLanguage(text, options?)` takes them as its second argument.
+
 ## API Reference
 
 ### `summarize(text, options?): Promise<SummarizeResult>`
 
 | Option | Type | Default |
 |--------|------|---------|
-| `type` | `'tl;dr' \| 'key-points' \| 'teaser' \| 'headline'` | `'key-points'` |
+| `type` | `'tldr' \| 'key-points' \| 'teaser' \| 'headline'` | `'key-points'` |
 | `length` | `'short' \| 'medium' \| 'long'` | `'medium'` |
 | `format` | `'plain-text' \| 'markdown'` | `'plain-text'` |
 | `sharedContext` | `string` | — |
 | `expectedInputLanguages` | `string[]` (BCP 47) | — |
 | `expectedContextLanguages` | `string[]` (BCP 47) | — |
 | `outputLanguage` | `string` (BCP 47) | — |
+| `signal` | `AbortSignal` | — |
+| `onDownloadProgress` | `(progress: number) => void` | — |
 
-### `detectLanguage(text): Promise<DetectLanguageResult>`
+> `'tl;dr'` is still accepted as a deprecated alias for `'tldr'`. Earlier versions of `naively` documented `'tl;dr'`, which Chrome rejects; `naively` now converts it to `'tldr'` before calling Chrome.
+
+### `detectLanguage(text, options?): Promise<DetectLanguageResult>`
+
+Options: `signal` and `onDownloadProgress` (see above).
 
 Returns a ranked list of language candidates with confidence scores (0.0–1.0):
 
@@ -158,6 +201,8 @@ if (result.ok) {
 |--------|------|----------|
 | `sourceLanguage` | `string` (BCP 47) | ✅ |
 | `targetLanguage` | `string` (BCP 47) | ✅ |
+| `signal` | `AbortSignal` | — |
+| `onDownloadProgress` | `(progress: number) => void` | — |
 
 ### `getAiSupport()`
 
@@ -185,7 +230,7 @@ interface TranslateResult {
 }
 ```
 
-Edge cases handled internally: empty text, API not present, model unavailable, creation/runtime errors, and model cleanup (`destroy()`).
+Edge cases handled internally: empty text, API not present, model unavailable, creation/runtime errors, aborts (`code: 'ABORTED'`), and model cleanup (`destroy()`).
 
 ## Design Notes
 

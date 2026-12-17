@@ -49,7 +49,7 @@ describe('getAiSupport', () => {
 
   it('reports availability from the underlying API when present', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(window as any).Summarizer = { availability: async () => 'readily' }
+    ;(window as any).Summarizer = { availability: async () => 'available' }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(window as any).Translator = {}
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -58,7 +58,7 @@ describe('getAiSupport', () => {
     const support = await getAiSupport()
 
     expect(support).toEqual({
-      summarizer: { supported: true, availability: 'readily' },
+      summarizer: { supported: true, availability: 'available' },
       translator: { supported: true },
       languageDetector: { supported: true, availability: 'downloadable' },
     })
