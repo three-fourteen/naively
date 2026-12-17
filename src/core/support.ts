@@ -2,7 +2,7 @@
 // We avoid importing types from @types/chrome to keep the lib dep-free.
 
 type AvailabilityResult =
-  | 'readily'
+  | 'readily' // legacy value reported by older Chrome builds; current builds report 'available'
   | 'available'
   | 'downloadable'
   | 'downloading'

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { detectLanguage } from './detect'
+import { downloadProgressEvent } from '../test-utils'
 
 afterEach(() => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,7 +51,7 @@ describe('detectLanguage', () => {
   it('errors when create() throws', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(window as any).LanguageDetector = {
-      availability: async () => 'readily',
+      availability: async () => 'available',
       create: async () => {
         throw new Error('model create failed')
       },
@@ -73,14 +74,14 @@ describe('detectLanguage', () => {
     const detect = vi.fn(async (_text: string) => candidates)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(window as any).LanguageDetector = {
-      availability: async () => 'readily',
+      availability: async () => 'available',
       create: async () => ({ detect, destroy }),
     }
 
     const result = await detectLanguage('Bonjour le monde')
 
     expect(result).toEqual({ ok: true, data: candidates })
-    expect(detect).toHaveBeenCalledWith('Bonjour le monde')
+    expect(detect).toHaveBeenCalledWith('Bonjour le monde', undefined)
     expect(destroy).toHaveBeenCalledOnce()
   })
 
@@ -88,7 +89,7 @@ describe('detectLanguage', () => {
     const destroy = vi.fn()
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(window as any).LanguageDetector = {
-      availability: async () => 'readily',
+      availability: async () => 'available',
       create: async () => ({
         detect: async () => {
           throw new Error('inference failed')
@@ -104,5 +105,54 @@ describe('detectLanguage', () => {
       error: { code: 'DETECT_FAILED', message: 'inference failed' },
     })
     expect(destroy).toHaveBeenCalledOnce()
+  })
+})
+
+describe('detectLanguage signal and download progress', () => {
+  it('returns ABORTED without touching the API when the signal is already aborted', async () => {
+    const availability = vi.fn(async () => 'available')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(window as any).LanguageDetector = { availability }
+    const controller = new AbortController()
+    controller.abort()
+
+    const result = await detectLanguage('Bonjour', { signal: controller.signal })
+
+    expect(result.error?.code).toBe('ABORTED')
+    expect(availability).not.toHaveBeenCalled()
+  })
+
+  it('calls create() with no options when none are given', async () => {
+    const create = vi.fn(async () => ({ detect: async () => [], destroy: vi.fn() }))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(window as any).LanguageDetector = { availability: async () => 'available', create }
+
+    await detectLanguage('Bonjour')
+
+    expect(create).toHaveBeenCalledWith(undefined)
+  })
+
+  it('forwards signal and monitor, and reports download progress', async () => {
+    const progress: number[] = []
+    const detect = vi.fn(async () => [{ detectedLanguage: 'fr', confidence: 0.9 }])
+    const create = vi.fn(async (opts: { monitor?: (m: EventTarget) => void }) => {
+      const monitor = new EventTarget()
+      opts.monitor?.(monitor)
+      monitor.dispatchEvent(downloadProgressEvent(0.25))
+      return { detect, destroy: vi.fn() }
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(window as any).LanguageDetector = { availability: async () => 'downloadable', create }
+    const { signal } = new AbortController()
+
+    const result = await detectLanguage('Bonjour', {
+      signal,
+      onDownloadProgress: (p) => progress.push(p),
+    })
+
+    expect(result.ok).toBe(true)
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ signal }))
+    expect(detect).toHaveBeenCalledWith('Bonjour', { signal })
+    expect(progress).toEqual([0.25])
   })
 })
