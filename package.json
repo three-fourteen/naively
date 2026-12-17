@@ -12,14 +12,16 @@
   ],
   "main": "./dist/naively.umd.cjs",
   "module": "./dist/naively.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/naively.js",
       "require": "./dist/naively.umd.cjs"
     }
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

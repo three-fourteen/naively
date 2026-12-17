@@ -3,7 +3,7 @@ import type {
   SummarizeCallOptions,
   SummarizeResult,
   SummarizeStreamingResult,
-} from '../types'
+} from '../types.js'
 
 // Chrome's Summarizer API is not yet in standard type definitions.
 // We cast to `any` only at the API boundary to keep the rest of the code typed.

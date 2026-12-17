@@ -1,4 +1,4 @@
-import type { DetectedLanguage, DetectLanguageResult } from '../types'
+import type { DetectedLanguage, DetectLanguageResult } from '../types.js'
 
 // Chrome's LanguageDetector API is not yet in standard type definitions.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
