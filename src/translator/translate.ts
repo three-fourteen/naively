@@ -1,11 +1,11 @@
-import type { TranslateOptions, TranslateResult } from '../types'
+import type { TranslateOptions, TranslateResult } from '../types.js'
 import {
   ABORTED,
   buildCreateLifecycle,
   destroyModel,
   isAbortError,
   toErrorMessage,
-} from '../core/shared'
+} from '../core/shared.js'
 
 // Chrome's Translator API is not yet in standard type definitions.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

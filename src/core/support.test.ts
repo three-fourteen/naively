@@ -4,7 +4,7 @@ import {
   isLanguageDetectorSupported,
   isSummarizerSupported,
   isTranslatorSupported,
-} from './support'
+} from './support.js'
 
 afterEach(() => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

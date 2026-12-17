@@ -1,4 +1,4 @@
-import type { AiTaskOptions } from '../types'
+import type { AiTaskOptions } from '../types.js'
 
 // Internal helpers shared by every API wrapper. Not re-exported from index.ts.
 

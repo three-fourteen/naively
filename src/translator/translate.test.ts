@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { translate } from './translate'
-import { downloadProgressEvent } from '../test-utils'
+import { translate } from './translate.js'
+import { downloadProgressEvent } from '../test-utils.js'
 
 afterEach(() => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

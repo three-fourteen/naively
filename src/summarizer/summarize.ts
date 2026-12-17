@@ -4,14 +4,14 @@ import type {
   SummarizeResult,
   SummarizeStreamingResult,
   SummaryType,
-} from '../types'
+} from '../types.js'
 import {
   ABORTED,
   buildCreateLifecycle,
   destroyModel,
   isAbortError,
   toErrorMessage,
-} from '../core/shared'
+} from '../core/shared.js'
 
 // Chrome's Summarizer API is not yet in standard type definitions.
 // We cast to `any` only at the API boundary to keep the rest of the code typed.

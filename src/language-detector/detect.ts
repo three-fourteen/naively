@@ -1,11 +1,11 @@
-import type { DetectedLanguage, DetectLanguageOptions, DetectLanguageResult } from '../types'
+import type { DetectedLanguage, DetectLanguageOptions, DetectLanguageResult } from '../types.js'
 import {
   ABORTED,
   buildCreateLifecycle,
   destroyModel,
   isAbortError,
   toErrorMessage,
-} from '../core/shared'
+} from '../core/shared.js'
 
 // Chrome's LanguageDetector API is not yet in standard type definitions.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
